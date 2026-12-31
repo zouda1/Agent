@@ -1,0 +1,50 @@
+# =============================================================
+# 智能体项目总配置（改参数只改这个文件，不用改代码）
+#
+# 说明：所有相对路径都以"智能体项目/"文件夹为起点
+#      程序里用 utils/path_tool.py 的 resolve_path() 把它变成绝对路径
+# =============================================================
+
+# ---------- 一、模型配置 ----------
+chat_model: qwen-plus-2025-01-25          # 大脑：负责思考、决定调哪个工具、组织回答
+embed_model: text-embedding-v3            # 向量化模型：文字 -> 向量（RAG 检索用）
+rerank_model: gte-rerank-v2               # 重排模型：给"问题+资料块"打分排序
+base_url: https://dashscope.aliyuncs.com/compatible-mode/v1   # 阿里百炼国内站接口地址
+# 注意：API 密钥不写在这里！由系统环境变量 DASHSCOPE_API_KEY 提供
+
+# ---------- 二、RAG 知识库配置（直接复用 文件MD5网站 的桶装水知识库）----------
+# 这是"智能体 + RAG 搭配"的关键：agent 不重建库，直接查你原来那套知识库
+rag:
+  uploads_dir: ../文件MD5网站/uploads             # 知识库源文件目录（桶装水 txt）
+  chroma_dir: ../文件MD5网站/chroma_db            # Chroma 向量库落盘目录（和原项目共用）
+  manifest_file: ../文件MD5网站/kb_manifest.json  # 入库清单（增量同步用，和原项目共用）
+  collection_name: knowledge_base                 # Chroma 集合名（必须和原项目一致）
+  collection_distance: cosine                     # 距离算法：cosine 余弦距离
+  chunk_size: 120                                 # 每块最多多少字
+  chunk_overlap: 20                               # 相邻块重叠字数
+  search_k: 3                                     # 重排后最终交给模型的资料块数
+  rerank_coarse_k: 10                             # 向量粗排先取多少块候选去重排
+  min_rerank_score: 0.08                          # 重排分数阈值：低于它视为不相关丢弃
+  no_answer_text: 知识库中没有找到与该问题相关的资料，我无法回答。你可以换个问法，或联系管理员补充资料。
+
+# ---------- 三、提示词文件位置 ----------
+prompts:
+  main: prompts/main_prompt.txt        # 智能体的系统提示词（角色 + 工具使用规则）
+  rag: prompts/rag_summarize.txt       # RAG 总结工具用的提示词（只根据资料回答）
+
+# ---------- 四、数据文件与日志 ----------
+external_data_file: data/桶装水促销活动.csv   # generate_external_data 工具读的业务数据
+log_file: data/logs/agent.log                # 日志文件（终端 + 文件双写）
+
+# ---------- 五、会话记忆 ----------
+memory_db: data/agent_memory.db              # 长期记忆数据库（SQLite，重启不丢）
+
+# ---------- 六、网页界面 ----------
+app_title: 蓝纯山泉 · 智能体助手
+app_icon: "🤖"
+
+# ---------- 七、演示用默认用户 ----------
+# 真实项目里"当前登录用户"应由登录态/网关注入，这里给个默认值方便本地演示
+# （app.py 侧边栏可以改它们，工具 get_user_id / get_user_location 会读到新值）
+default_user_id: C10086
+default_user_city: 北京
