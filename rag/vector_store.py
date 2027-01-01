@@ -1,18 +1,8 @@
-# =============================================================
 # 向量库服务（rag/vector_store.py -> class VectorStoreService）
 #
-# 对应图里右上角那个方框，里面四个东西：
-#   self.vector_store -> Chroma 持久化向量库对象
-#   self.spliter       -> 文本切分器
-#   load_document()    -> 读文件变成 Document
-#   get_retriever()    -> 取"检索器"
-#
-# 和原来 文件MD5网站/vector_stores.py 的关系：
-#   这里是同一套逻辑的"智能体版"，配置改成从 config/agent.yml 读。
-#   最重要的一点：指向同一个 Chroma 目录 + 同一个集合名（knowledge_base），
-#   所以智能体和原来的 RAG 网页查的是【同一份桶装水知识库】，
-#   在原项目里新增/修改知识文档，智能体这边启动时自动增量同步，不用管两份。
-# =============================================================
+# 加载文档 -> 切分 -> 入库（Chroma，collection: knowledge_base）-> 检索。
+# 与 文件MD5网站 共用同一份 Chroma 目录和集合，按文件 MD5 清单增量同步。
+# 检索两阶段：向量粗排（rerank_coarse_k）-> gte-rerank 重排 -> 阈值过滤 -> 取 k 块。
 import hashlib
 import json
 import warnings
@@ -38,7 +28,6 @@ logger = get_logger("vector_store")
 
 def md5_of_bytes(data: bytes) -> str:
     """字节内容 -> MD5 字符串（用来判断文件内容有没有变）"""
-    # 语法：hashlib.md5(字节).hexdigest() 得到 32 位小写十六进制字符串
     return hashlib.md5(data).hexdigest()
 
 
@@ -81,7 +70,6 @@ class VectorStoreService:
         """读 kb_manifest.json -> {文件名: {"md5": "...", "ids": [块id...]}}"""
         path = self._manifest_path()
         if path.exists():
-            # 语法：json.loads(字符串) 把 JSON 文本变回 Python 字典
             return json.loads(path.read_text(encoding="utf-8"))
         return {}                     # 文件不存在 = 第一次运行
 
@@ -96,7 +84,6 @@ class VectorStoreService:
         """读一个 txt 文件 -> [Document, ...]，并给每个 Document 打上"来源文件名"标记"""
         docs = TextLoader(str(file_path), encoding="utf-8").load()
         for doc in docs:
-            # 语法：doc.metadata 是个字典，用来存"这份资料的附加信息"
             doc.metadata["filename"] = file_path.name   # 回答时标注来源用
         return docs
 
@@ -108,7 +95,6 @@ class VectorStoreService:
             return
 
         added = updated = removed = skipped = 0
-        # 语法：字典推导式 {k: v for ...} 一行造出 {文件名: Path对象}
         current_files = {p.name: p for p in sorted(uploads_dir.glob("*.txt"))}
 
         # 1) 清单里有、目录里已经没有的文件 -> 删掉它在向量库里的块
@@ -116,7 +102,7 @@ class VectorStoreService:
             if name not in current_files:
                 old_ids = self.manifest[name]["ids"]
                 if old_ids:
-                    self.vector_store.delete(ids=old_ids)   # 语法：按 id 从向量库删除
+                    self.vector_store.delete(ids=old_ids)
                 del self.manifest[name]
                 removed += 1
 
@@ -159,7 +145,6 @@ class VectorStoreService:
             return_documents=False,                        # 不需要回传原文（省流量）
             api_key=get_api_key(),                         # 用同一个百炼密钥
         )
-        # 语法：resp.output.results 每项有 index（对应原来第几个块）和 relevance_score（0~1）
         return [(docs[r.index], r.relevance_score) for r in resp.output.results]
 
     def search(self, question: str) -> list:

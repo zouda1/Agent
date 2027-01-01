@@ -1,32 +1,10 @@
-# =============================================================
 # ReAct 智能体（agent/react_agent.py -> class ReactAgent）
 #
-# 对应图里中间最下面那个方框：
-#   self.agent = create_agent(...)   组装好的智能体
-#   def execute_stream()             流式执行：逐字吐出回答 + 报告工具调用过程
-#
-# 什么是 ReAct 智能体（先用一句话理解）：
-#   Reason(思考) -> Act(调工具) -> Observation(看工具结果) -> 再思考 -> ... -> 回答
-#   模型不是一次答完，而是"想一想、查一下、再想一想"地循环，
-#   直到它觉得资料够了，才输出最终回答。
-#
-# 组装一个智能体需要 4 样东西：
-#   ① model        大脑：负责思考和决定调哪个工具
-#   ② tools        工具箱：rag_summarize 等 6 个工具
-#   ③ system_prompt 人设与规则：告诉它什么情况必须查知识库、不许编造
-#   ④ middleware   中间件：日志 + 工具监控 + 提示词注入检查 + 耗时/token 统计
-#   ⑤ checkpointer 记忆存储器：把对话历史存 SQLite 数据库（关掉程序也不丢）
-#
-# 【企业级改造 1：去掉单用户假设】
-#   重资源（模型 / 记忆库 / RAG 向量库）全部改成进程内共享单例（见 agent/shared_deps.py），
-#   ReactAgent 每次创建只带：session_id（会话记忆隔离）+ user_id/user_city（当前登录用户）。
-#   当前用户信息包成 AgentContext，通过 context= 传给智能体，工具用 ToolRuntime 读取，
-#   模型看不到也改不了，彻底解决"工具里写死用户"的问题。
-#
-# 【企业级改造 3：可观测性】
-#   每次提问 start_trace() 开一个 trace：日志每条带 trace=xxxx，
-#   中间件把模型耗时/token/工具耗时累加进去，提问结束打【本轮汇总】，并产出 stats 事件给网页。
-# =============================================================
+# create_agent(model, tools, system_prompt, middleware, checkpointer, context_schema=AgentContext)
+# 组装成 "思考 -> 调工具 -> 看结果 -> 再思考 -> 回答" 的循环。
+# 重资源（模型 / 记忆库 / RAG 向量库）走 agent/shared_deps.py 单例；
+# 当前用户放在 AgentContext 里经 context= 注入（工具用 ToolRuntime 读取，模型看不到）。
+# 每次提问 start_trace() 开 trace：日志带 trace=xxxx，结束打【本轮汇总】并产出 stats 事件。
 import sys
 from pathlib import Path
 
@@ -88,11 +66,6 @@ class ReactAgent:
         self.middlewares = AGENT_MIDDLEWARES
 
         # ---------- ④ 组装智能体 ----------
-        # 语法：create_agent(模型, tools=工具列表, system_prompt=系统提示词,
-        #                    middleware=中间件列表, checkpointer=记忆存储器,
-        #                    context_schema=运行时上下文的数据类型)
-        # context_schema=AgentContext：声明"每次调用会传一个 AgentContext 上下文"，
-        # 这样工具里的 runtime.context 就是它
         self.agent = create_agent(
             model=self.model,
             tools=self.tools,
@@ -138,17 +111,12 @@ class ReactAgent:
           {"type": "tool_result", "name": "rag_summarize", "content": "..."} 工具返回了什么
           {"type": "stats",       ...}                      本轮耗时/token 汇总（最后一条）
 
-        语法：yield 让函数变成"生成器"：每产出一个事件就暂停，等外面取了下一次再继续
         """
         # 开一个 trace：之后日志里每条都会带同一个 trace=编号，方便串起来看
         metrics = start_trace(self.session_id)
         logger.info("开始处理问题（会话 %s）：%s", self.session_id, query)
 
         try:
-            # 语法：stream_mode=["messages", "updates"] 同时订阅两种流
-            #   messages：模型每吐一个 token、工具每返回一条结果，都会来一次
-            #   updates ：每个节点（model / tools）执行完，会给出这一步的完整消息
-            # 语法：context=self.context 把"当前用户/会话"上下文传给智能体（工具用 ToolRuntime 读取）
             for mode, data in self.agent.stream(
                 {"messages": [{"role": "user", "content": query}]},
                 config=self.runnable_config,
@@ -177,9 +145,7 @@ class ReactAgent:
                     for node, update in data.items():
                         if node != "model" or not update:
                             continue
-                        # 语法：update.get("messages", []) 取这一步新产生的消息
                         for msg in update.get("messages", []):
-                            # 语法：getattr(对象, 属性, 默认值) 取不到属性时给默认值
                             for tool_call in getattr(msg, "tool_calls", None) or []:
                                 yield {
                                     "type": "tool_call",
@@ -214,7 +180,6 @@ class ReactAgent:
                 config=self.runnable_config,
                 context=self.context,          # 同样要传用户上下文
             )
-            # 语法：result["messages"] 是这个会话截至目前的全部消息，[-1] 是最后一条（模型最终回答）
             return extract_text(result["messages"][-1].content)
         finally:
             self._log_trace_summary(metrics)
@@ -226,12 +191,10 @@ class ReactAgent:
         只保留"用户说的"和"模型最终文字回答"，工具中间过程不显示在聊天框里
         """
         state = self.agent.get_state(self.runnable_config)
-        # 语法：三元表达式 A if 条件 else B：state.values 为空时给空列表
         messages = state.values.get("messages", []) if state.values else []
 
         history = []
         for msg in messages:
-            # 语法：msg.type 是 human(用户) / ai(模型) / tool(工具) / system(系统)
             if getattr(msg, "type", "") not in ("human", "ai"):
                 continue
             text = extract_text(getattr(msg, "content", ""))
@@ -244,7 +207,6 @@ class ReactAgent:
     def clear_memory(self):
         """删除该会话在数据库里的全部记忆（相当于开启一段新对话）"""
         try:
-            # 语法：delete_thread(thread_id) 把某个会话的记忆整条删掉
             self.checkpointer.delete_thread(self.session_id)
             logger.info("已清空会话记忆：%s", self.session_id)
         except Exception as e:
@@ -253,8 +215,6 @@ class ReactAgent:
 
 # ---------- 直接运行本文件 = 命令行自测整个智能体 ----------
 if __name__ == "__main__":
-    # 语法：一个固定的 session_id，方便反复运行时接着上次的对话
-    # user_id / user_city 模拟"当前登录用户"，工具 get_user_id / get_user_location 会读到它
     agent = ReactAgent(session_id="selftest_001", user_id="C10086", user_city="北京")
 
     questions = [
@@ -266,7 +226,6 @@ if __name__ == "__main__":
         print("\n" + "=" * 60)
         print("用户：", q)
         print("智能体：", end="", flush=True)
-        # 语法：for 循环消费生成器，每拿到一个事件就处理一下
         for event in agent.execute_stream(q):
             if event["type"] == "token":
                 print(event["content"], end="", flush=True)

@@ -1,20 +1,8 @@
-# =============================================================
 # 智能体的工具箱（agent/tools/agent_tools.py）
 #
-# 对应图里左上角那个方框，里面 6 个工具：
-#   rag_summarize()        查知识库并总结回答  <-- 和 RAG 搭配的核心工具
-#   get_weather()          查天气（这里用模拟数据，教学用）
-#   get_user_location()    取用户所在城市（模拟定位）
-#   get_user_id()          取用户编号（模拟登录用户）
-#   get_current_month()    取当前月份
-#   generate_external_data() 读公司促销活动 csv 文件
-#
-# 关键知识点：@tool 装饰器
-#   - 被 @tool 装饰的函数，就变成了"模型可以调用的工具"
-#   - 模型只能看到【函数名 + 文档字符串(说明) + 参数名】
-#   - 所以文档字符串要写清楚"什么时候该用它"，模型才会在合适时机调用
-#   - 真正的函数体是 Python 代码，模型不会看到，只拿到函数的返回值
-# =============================================================
+# 6 个 @tool：rag_summarize / get_weather / get_user_location / get_user_id /
+#             get_current_month / generate_external_data
+# 模型只能看到【函数名 + docstring + 参数】，docstring 要写清"什么时候用"。
 import datetime
 
 from langchain.tools import ToolRuntime
@@ -58,13 +46,11 @@ def get_weather(city: str) -> str:
     参数 city：城市名称，例如"北京"。
     """
     logger.info("工具 get_weather 被调用，城市：%s", city)
-    # 语法：字典模拟天气数据；真实项目里这里改成 requests 调第三方天气接口
     mock_weather = {
         "北京": "晴，-2~7℃，北风 3 级，空气干燥",
         "上海": "小雨，6~11℃，东南风 2 级，路面湿滑",
         "广州": "多云，15~22℃，微风，天气舒适",
     }
-    # 语法：dict.get(键, 默认值) 查不到这个城市时给一个通用回复
     return mock_weather.get(city, f"{city}：多云，8~16℃，适合正常配送")
 
 
@@ -75,9 +61,6 @@ def get_user_location(runtime: ToolRuntime[AgentContext]) -> str:
 
     当用户说"我这里""我这边"但没有说城市名，又需要查本地天气或本地配送政策时调用。
     """
-    # 语法：runtime 参数不是模型传的，是框架自动注入的运行时对象
-    #      runtime.context 就是 ReactAgent 传进来的 AgentContext（里面有当前登录用户信息）
-    #      这样模型既看不到用户编号、也无法伪造，安全可靠
     context = getattr(runtime, "context", None)
     city = context.user_city if context else "北京"
     logger.info("工具 get_user_location 被调用，上下文城市：%s", city)
@@ -104,7 +87,6 @@ def get_current_month() -> str:
 
     当用户问"现在有什么活动""这个月有什么优惠"，需要确定当前月份时调用。
     """
-    # 语法：datetime.datetime.now() 取当前的"年-月-日 时:分:秒"对象
     now = datetime.datetime.now()
     logger.info("工具 get_current_month 被调用，当前月份：%s", now.month)
     return f"{now.year}年{now.month}月"
@@ -124,10 +106,8 @@ def generate_external_data() -> str:
     if not records:
         return "暂时没有查到促销活动数据。"
 
-    # 把每条记录拼成一行文字（语法：列表推导式 + join）
     lines = []
     for rec in records:
-        # 语法：rec 是字典，rec.get("列名", "") 取单元格内容
         lines.append(
             f"活动：{rec.get('活动名称', '')}；时间：{rec.get('活动时间', '')}；"
             f"适用产品：{rec.get('适用产品', '')}；优惠：{rec.get('优惠内容', '')}；"
@@ -151,7 +131,6 @@ AGENT_TOOLS = [
 # ---------- 直接运行本文件 = 单独测试每个工具 ----------
 if __name__ == "__main__":
     print("当前月份：", get_current_month.invoke({}))
-    # 语法：工具对象.invoke({参数名: 值}) 就是"像普通函数一样调它"
     print("天气：", get_weather.invoke({"city": "上海"}))
     print("促销活动：\n", generate_external_data.invoke({}))
     print("RAG 回答：", rag_summarize.invoke({"query": "桶装水多少钱一桶？"}))

@@ -1,10 +1,4 @@
-# =============================================================
-# 链调试工具（chain_debug.py）
-#
-# 作用：两个小工具函数
-#   extract_text()  把 LangChain 消息里五花八门的 content 统一变成纯文本
-#   show_messages() 把整段对话消息打印出来，调试时看智能体每一步说了什么
-# =============================================================
+# 链调试工具（chain_debug.py）：extract_text() / preview() / show_messages()
 
 
 def extract_text(content) -> str:
@@ -20,16 +14,13 @@ def extract_text(content) -> str:
         return ""
     if isinstance(content, str):
         return content
-    # 语法：isinstance(值, 类型) 判断值是不是某个类型
     if isinstance(content, list):
         texts = []
         for block in content:
             if isinstance(block, dict):
-                # 语法：dict.get(键, 默认值) 键不存在也不报错
                 texts.append(block.get("text", ""))
             elif isinstance(block, str):
                 texts.append(block)
-        # 语法："分隔符".join(列表) 把字符串列表拼成一个字符串
         return "".join(texts)
     return str(content)
 
@@ -44,8 +35,6 @@ def show_messages(messages) -> None:
     """调试用：打印整段消息列表，能看到 用户 / 模型 / 工具 每一步的动作"""
     print("\n========== 会话消息列表 ==========")
     for msg in messages:
-        # 语法：getattr(对象, 属性, 默认值) 属性不存在时给默认值，避免报错
-        #      msg.type 可能是 human(用户) / ai(模型) / tool(工具) / system
         msg_type = getattr(msg, "type", "?")
         text = extract_text(getattr(msg, "content", ""))
         tool_calls = getattr(msg, "tool_calls", None) or []

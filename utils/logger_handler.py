@@ -1,12 +1,7 @@
-# =============================================================
 # 日志工具（logger_handler.py）
 #
-# 作用：给每个模块发一个"日志器"，既能打印到终端，也能写进
-#      data/logs/agent.log 文件，方便回看智能体每一步干了什么。
-#
-# 用法：logger = get_logger("react_agent")
-#       logger.info("模型开始思考")
-# =============================================================
+# get_logger(name)：控制台 + data/logs/agent.log 双输出；
+# 每条日志由 _TraceFilter 自动补上当前 trace_id（见 utils/telemetry.py）。
 import logging
 
 from utils.config_handler import load_config
@@ -19,7 +14,6 @@ _TRACE_FIELD = "%(asctime)s | %(levelname)s | trace=%(trace_id)s | %(name)s | %(
 _LOG_FORMAT = _TRACE_FIELD
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
-# 语法：模块级变量（前面加下划线）表示"只在本文件内部用"，外部别动它
 _LOG_FILE_READY = False
 
 
@@ -30,7 +24,6 @@ class _TraceFilter(logging.Filter):
     """
 
     def filter(self, record):
-        # 语法：record 是一条日志记录，给它动态加属性，格式串里就能用 %(trace_id)s 引用
         record.trace_id = current_trace_id()
         return True   # 返回 True 表示这条日志保留（返回 False 会被丢弃）
 
@@ -40,7 +33,6 @@ def _init_log_file():
     global _LOG_FILE_READY
     if not _LOG_FILE_READY:
         log_file = resolve_path(load_config()["log_file"])
-        # 语法：mkdir(parents=True, exist_ok=True) 连上级目录一起建，已存在不报错
         log_file.parent.mkdir(parents=True, exist_ok=True)
         _LOG_FILE_READY = True
 
@@ -49,7 +41,6 @@ def get_logger(name: str = "agent") -> logging.Logger:
     """拿到一个日志器：name 相同时返回同一个，不会重复加 handler（否则日志会打印两遍）"""
     logger = logging.getLogger(name)
 
-    # 语法：if logger.handlers: 说明已经配置过了，直接返回
     if logger.handlers:
         return logger
 
@@ -62,7 +53,6 @@ def get_logger(name: str = "agent") -> logging.Logger:
     console_handler.addFilter(_TraceFilter())      # 补 trace_id 字段
     logger.addHandler(console_handler)
 
-    # ② 文件输出（语法：mode="a" 追加写，重启程序不会清空旧日志）
     file_handler = logging.FileHandler(resolve_path(load_config()["log_file"]), mode="a", encoding="utf-8")
     file_handler.setFormatter(logging.Formatter(_LOG_FORMAT, _DATE_FORMAT))
     file_handler.addFilter(_TraceFilter())         # 补 trace_id 字段

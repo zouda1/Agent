@@ -1,16 +1,8 @@
-# =============================================================
 # 智能体网页入口（app.py）—— Streamlit 界面
 #
-# 对应图里最下面那个黄色方框：execute_stream 的产出接到 Streamlit 网页
-#
-# 启动方式（在 PyCharm 终端、项目根目录执行）：
-#   streamlit run 智能体项目/app.py
-#
-# 数据流：
-#   用户输入 -> ReactAgent.execute_stream(问题)
-#            -> 智能体循环（思考 -> 调工具 -> 看结果 -> 再思考）
-#            -> 一边流式吐出文字，一边显示调用了哪些工具
-# =============================================================
+# 启动：streamlit run app.py（在 智能体项目/ 目录下）
+# 侧边栏：会话号 / 当前用户（模拟登录态）/ 清空对话；
+# 聊天区：流式回答 + 工具调用折叠面板 + 本轮耗时/token/trace。
 import sys
 from pathlib import Path
 
@@ -34,9 +26,7 @@ st.title(f"{cfg['app_icon']} {cfg['app_title']}")
 st.caption("我能查桶装水知识库、看促销活动、查天气和月份。试试问：桶装水多少钱一桶？")
 
 # ---------- 会话状态：每个浏览器会话一份 ----------
-# 语法：st.session_state 是"每个浏览器会话各自一份"的字典，页面刷新不丢
 if "session_id" not in st.session_state:
-    # 语法：uuid.uuid4().hex 生成随机十六进制串，[:8] 取前 8 位当会话号
     st.session_state["session_id"] = uuid.uuid4().hex[:8]
 
 # ---------- 侧边栏（上）：会话信息 + 模拟"当前登录用户" ----------
@@ -88,7 +78,6 @@ if question:
 
         def token_stream():
             """把智能体事件流转成"纯文字流"给 st.write_stream 用
-            语法：生成器里 yield 字符串，st.write_stream 会边收边打到页面上
             """
             for event in agent.execute_stream(question):
                 if event["type"] == "token":

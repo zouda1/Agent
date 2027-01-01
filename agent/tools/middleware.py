@@ -1,20 +1,9 @@
-# =============================================================
 # 中间件（agent/tools/middleware.py）
 #
-# 对应图里左下角那个方框，三个钩子：
-#   log_before_model     -> 模型思考前：记日志（这次带了哪些消息、多少条）
-#   monitor_tool         -> 工具执行时：记日志（调了哪个工具、参数、耗时、结果）
-#   report_prompt_switch -> 模型思考前：检查用户是不是在"换皮/注入"提示词
-#
-# 什么是中间件（middleware）：
-#   智能体主循环是  模型思考 -> 调工具 -> 模型思考 -> ...
-#   中间件就是"卡在每一步前后的钩子函数"，可以在不改工具、不改模型的情况下
-#   加日志、加监控、加拦截，是企业项目里做可观测性的标准做法。
-#
-# LangChain 1.x 写法：继承 AgentMiddleware，重写它的钩子方法
-#   before_model(state, runtime)            模型调用前执行，返回值是"要给状态加的更新"（None 表示不改）
-#   wrap_tool_call(request, handler)        包住工具调用：handler(request) 才是真正执行工具
-# =============================================================
+# LangChain 1.x 写法：继承 AgentMiddleware，重写钩子方法
+#   before_model / after_model：模型调用前后（日志、耗时、token 统计）
+#   wrap_tool_call：包住工具调用（日志、异常、耗时统计）
+# 三个中间件：LogBeforeModelMiddleware / MonitorToolMiddleware / PromptSwitchMiddleware
 import time
 
 from langchain.agents.middleware import AgentMiddleware
@@ -49,12 +38,10 @@ class LogBeforeModelMiddleware(AgentMiddleware):
         if metrics:
             metrics.model_started_at = time.time()
 
-        # 语法：state 是智能体的"状态"，本质是字典；state.get("messages", []) 取消息列表
         messages = state.get("messages", [])
-        last = messages[-1] if messages else None             # 语法：[-1] 取最后一个元素
+        last = messages[-1] if messages else None
         last_text = preview(extract_text(getattr(last, "content", "")), 60) if last else "（空）"
         logger.info("【模型调用前】当前会话共 %s 条消息，最后一条：%s", len(messages), last_text)
-        # 语法：return None 表示"不修改状态"，只管记录
         return None
 
     def after_model(self, state, runtime):
@@ -71,7 +58,6 @@ class LogBeforeModelMiddleware(AgentMiddleware):
         usage = {}
         for msg in reversed(messages):
             if getattr(msg, "type", "") == "ai":
-                # 语法：getattr(对象, 属性, 默认值) 取不到时返回默认值，避免报错
                 usage = getattr(msg, "usage_metadata", None) or {}
                 break
         input_tokens = usage.get("input_tokens", 0)
@@ -96,14 +82,12 @@ class MonitorToolMiddleware(AgentMiddleware):
     name = "monitor_tool"
 
     def wrap_tool_call(self, request, handler):
-        # 语法：request.tool_call 是模型发起的这次工具调用，里面有 name（工具名）和 args（参数）
         tool_name = request.tool_call.get("name", "未知工具")
         tool_args = request.tool_call.get("args", {})
         logger.info("【工具开始】%s，参数：%s", tool_name, preview(str(tool_args), 120))
 
         start = time.time()                     # 记开始时间，用来算耗时
         try:
-            # 语法：handler(request) 执行真正的工具；必须调用它，结果要原样返回
             response = handler(request)
         except Exception as e:
             # 工具报错也要记下来，再把异常抛出去（让智能体自己决定怎么说）
@@ -137,13 +121,11 @@ class PromptSwitchMiddleware(AgentMiddleware):
         if not messages:
             return None
 
-        # 只看最后一条【用户】消息（语法：getattr 取类型，human = 用户说的）
         last = messages[-1]
         if getattr(last, "type", "") != "human":
             return None
 
         text = extract_text(getattr(last, "content", ""))
-        # 语法：any(条件 for 关键词 in 列表) 只要有一个满足就返回 True
         hit = next((kw for kw in _SWITCH_KEYWORDS if kw.lower() in text.lower()), None)
         if hit:
             logger.warning("【提示词切换告警】用户消息命中关键词「%s」，内容：%s", hit, preview(text, 100))
@@ -151,7 +133,6 @@ class PromptSwitchMiddleware(AgentMiddleware):
 
 
 # ============ 中间件清单：交给 create_agent 用的列表 ============
-# 语法：列表里放的是"实例"（类名后面加括号），不是类本身
 AGENT_MIDDLEWARES = [
     LogBeforeModelMiddleware(),
     MonitorToolMiddleware(),

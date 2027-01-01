@@ -1,17 +1,13 @@
-# =============================================================
-# 自动评测脚本（evaluation/run_eval.py）—— 企业级改造第 2 条
+# 自动评测脚本（evaluation/run_eval.py）
 #
-# 干什么：把 cases.py 里 20 条用例逐条问智能体，按预设规则判定通过/失败，
-#        最后输出汇总表 + token/耗时统计，并把结果存到 evaluation/last_report.json
+# 把 cases.py 里 20 条用例逐条问智能体，按预设规则判定通过/失败，
+# 输出汇总表 + token/耗时统计，并写入 evaluation/last_report.json。
 #
-# 运行方式（在项目根目录或 智能体项目/ 目录下都行）：
-#    python -m evaluation.run_eval                 # 跑全部 20 条
-#    python -m evaluation.run_eval --category B    # 只跑 B 类
-#    python -m evaluation.run_eval --ids A01,C04   # 只跑指定编号
-#
-# 每条用例都用独立会话号（eval-编号-随机串）且测完清空记忆，
-# 保证用例之间互不影响（否则前面的对话会污染后面的回答）。
-# =============================================================
+# 运行（在 智能体项目/ 目录下）：
+#   python -m evaluation.run_eval                 # 全部 20 条
+#   python -m evaluation.run_eval --category B    # 只跑 B 类
+#   python -m evaluation.run_eval --ids A01,C04   # 只跑指定编号
+# 每条用例用独立会话号（eval-编号-随机串）并测完清空记忆，用例之间互不影响。
 import sys
 from pathlib import Path
 
@@ -159,7 +155,6 @@ def print_summary(records: list[dict]):
     print("\n" + "=" * 60)
     print(f"总体通过率：{passed}/{total} ({passed / total * 100:.0f}%)")
 
-    # 语法：sorted(set(...)) 去重再排序，得到所有分类名
     categories = sorted({r["category"] for r in records})
     for category in categories:
         group = [r for r in records if r["category"] == category]

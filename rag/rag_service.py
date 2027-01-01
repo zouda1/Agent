@@ -1,23 +1,9 @@
 
-# =============================================================
 # RAG 总结服务（rag/rag_service.py -> class RagSummarizeService）
 #
-# 对应图里中间那个方框，里面这些东西：
-#   self.vector_store    -> 向量库服务（负责检索）
-#   self.prompt_template -> 提示词模板（带 {context} {question} 占位符）
-#   self.prompt_text     -> 提示词原文（从 prompts/rag_summarize.txt 读来）
-#   self.retriever       -> 检索器（兼容备用）
-#   self.model           -> 聊天模型
-#   self.chain           -> 执行链：提示词模板 | 模型 | 取纯文本
-#   _load_prompt_text()  -> 读提示词文件
-#   _init_chain()        -> 组装执行链
-#   _retrieve_docs()     -> 检索资料
-#   rag_summarize()      -> 对外唯一入口：问题进 -> 回答出
-#
-# 它在整个智能体里的角色：
-#   智能体自己不会背资料，它把这个类当成一个"工具"来调，
-#   所以这里是"RAG 能力"和"Agent 大脑"的连接点。
-# =============================================================
+# 对外唯一入口 rag_summarize(问题) -> 回答：
+#   检索（vector_store.search） -> 无达标资料直接拒答 -> 有资料交模型总结。
+# 智能体经 rag_summarize 工具调用它，是 RAG 与 Agent 的连接点。
 import warnings
 
 warnings.filterwarnings("ignore", message=".*langchain-community.*", category=DeprecationWarning)
@@ -38,13 +24,11 @@ logger = get_logger("rag_service")
 
 def format_docs(found_docs) -> str:
     """把检索到的 Document 列表拼成"带编号 + 来源"的参考资料文本
-    语法：enumerate(列表, 1) 同时拿到 (序号从1开始, 元素)
     """
     parts = []
     for i, doc in enumerate(found_docs, 1):
         source = doc.metadata.get("filename", "未知来源")   # 取不到来源时给默认值
         parts.append(f"[{i}]（来源：{source}）\n{doc.page_content}")
-    # 语法："\n\n".join(列表) 用空行把各段资料拼成一大段
     return "\n\n".join(parts)
 
 
@@ -52,12 +36,10 @@ class RagSummarizeService:
     """RAG 总结服务：对外只需要 rag_summarize(问题) -> 回答"""
 
     def __init__(self, vector_store: VectorStoreService | None = None):
-        # 语法：A or B 短路运算：A 为 None 时才去创建新的向量库服务
         self.vector_store = vector_store or VectorStoreService()
 
         # ① 读提示词原文，并包成提示词模板
         self.prompt_text = self._load_prompt_text()
-        # 语法：from_template(文本) 会把文本里的 {context}、{question} 当成占位符
         self.prompt_template = ChatPromptTemplate.from_template(self.prompt_text)
 
         # ② 检索器（备用：走标准 LCEL 管道时用；默认走 vector_store.search 两阶段检索）
@@ -75,7 +57,6 @@ class RagSummarizeService:
 
     def _init_chain(self):
         """组装执行链：提示词模板 -> 模型 -> 取纯文本
-        语法：| 管道运算符把三个组件串成一条链，invoke 时数据从左往右流
         """
         return self.prompt_template | self.model | StrOutputParser()
 

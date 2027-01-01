@@ -1,13 +1,7 @@
-# =============================================================
 # 模型工厂（model/factory.py）
 #
-# 作用：统一创建"模型对象"。整个项目里凡是需要大模型 / 向量模型，
-#      都从这里拿，不在别的文件里 new，换来换去只改这个文件。
-#
-# 对应图里 factory.py 方框里的两个东西：
-#   get_chat_model()  -> 聊天模型（大脑，负责思考 + 调工具）
-#   get_embed_model() -> 向量模型（把文字变成向量，RAG 检索用）
-# =============================================================
+# 统一创建聊天模型 / 向量模型：get_chat_model() / get_embed_model()；
+# API Key 从环境变量 DASHSCOPE_API_KEY 读取（get_api_key）。
 import os
 import warnings
 
@@ -23,10 +17,8 @@ from utils.config_handler import load_config
 
 def get_api_key() -> str:
     """从系统环境变量取 API 密钥（密钥绝不写在代码/配置文件里）"""
-    # 语法：os.environ.get("名字") 读环境变量，没有就返回 None
     api_key = os.environ.get("DASHSCOPE_API_KEY")
     if not api_key:
-        # 语法：raise 主动报错，提示用户去配环境变量
         raise RuntimeError("没有找到环境变量 DASHSCOPE_API_KEY，请先配置阿里云百炼的 API Key")
     return api_key
 

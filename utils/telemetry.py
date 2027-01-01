@@ -1,24 +1,13 @@
-# =============================================================
-# 埋点/可观测性工具（utils/telemetry.py）
+# 遥测工具（utils/telemetry.py）
 #
-# 企业里说的"可观测性"最基础的三件事：
-#   ① trace_id  一次用户提问 = 一条链路，日志里全带同一个编号，方便串起来看
-#   ② 耗时      这轮模型想了几秒？工具跑了几秒？
-#   ③ token 数  这轮花了多少 token（=多少钱）
-#
-# 实现原理（很简单）：
-#   - 用 contextvars.ContextVar 存"当前这一轮的统计对象"，它在"同一次请求/线程"里到处可取
-#   - ReactAgent 每次提问前 start_trace()，提问结束后把汇总结果打出来
-#   - 中间件里随时 current_trace() 拿到它，把 耗时/token 累加进去
-#   - 日志格式里带 trace_id（见 utils/logger_handler.py），每条日志自动带编号
-# =============================================================
+# 一轮提问 = 一个 trace：trace_id + 耗时 + token 统计，用 ContextVar 存当前统计对象；
+# 中间件里 current_trace() 累加，日志格式里自动带 trace_id。
 import time
 import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 
-# 语法：@dataclass 自动生成 __init__ 等方法，写数据类最省事
 @dataclass
 class TraceMetrics:
     """一轮提问的统计信息（贯穿整条链路）"""
@@ -47,8 +36,6 @@ class TraceMetrics:
         return self.input_tokens + self.output_tokens
 
 
-# 语法：ContextVar 可以理解成"每个线程/协程各有一份的全局变量"
-#      在这里存"当前正在处理的这一轮统计对象"，没开始追踪时是 None
 _current_trace: ContextVar[TraceMetrics | None] = ContextVar("current_trace", default=None)
 
 
